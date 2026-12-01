@@ -52,6 +52,47 @@ Notifications for `group` recipients are available for:
 
 (More notification types are planned for `groups` soon)
 
+## Moving to Flarum Messages
+
+Flarum 2.1 ships [Messages](https://docs.flarum.org/extensions/messages), private conversations built into Flarum. Byōbu can copy its private discussions there, after which they stay readable in Byōbu but can no longer be written to.
+
+Enable Messages (2.1 or later) and run `php flarum migrate` first. Then, from the forum's directory:
+
+```sh
+php flarum byobu:migrate-to-messages
+```
+
+This only reports what would be copied, what will be left out and why, and anything to set up in Messages first, such as the groups it allows as recipients. Nothing is changed.
+
+```sh
+php flarum byobu:migrate-to-messages --run
+```
+
+This copies them. Before copying anything, it freezes private discussions **for good**:
+
+- nobody, admins included, can start, reply to, edit, rename, hide, approve or like anything in them;
+- their recipients can't change, and nobody can leave or make them public;
+- the private discussions page points members to Messages.
+
+Each private discussion becomes a group conversation in Messages, named after its title (Messages shows names once **Allow group names** is on in its settings). Its recipients, recipient groups, replies, edits, likes, mentions and how far each member had read all carry over. Replies to a post in the same discussion become mentions of that post's author. Members are not notified or emailed about anything copied.
+
+Left out, and counted in the report:
+
+- hidden private discussions, and hidden or unapproved posts, which Messages would show to everyone in the conversation;
+- notices that Messages has no counterpart for, such as recipients being added;
+- on MySQL and MariaDB, a discussion with a post too long for Messages to store;
+- flags, and members' choice to refuse private discussions.
+
+Read receipts in Messages start after the copied messages, as Byōbu never showed who had read what. Receipts on messages sent in Messages before the copy stop showing too.
+
+Running `--run` again copies only what hasn't been copied yet, so an interrupted run can simply be repeated.
+
+```sh
+php flarum byobu:migrate-to-messages --purge
+```
+
+Once you have checked the copies, this permanently deletes the private discussions that were copied, with their posts and notifications. A discussion is kept if its conversation in Messages is gone or missing messages, or if it changed after it was copied.
+
 ## Support our work
 
 We prefer to keep our work available to everyone.

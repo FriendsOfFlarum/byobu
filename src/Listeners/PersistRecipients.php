@@ -20,6 +20,7 @@ use FoF\Byobu\Concerns\ExtensionsDiscovery;
 use FoF\Byobu\Discussion\Screener;
 use FoF\Byobu\Events;
 use FoF\Byobu\Events\AllRecipientsLeft;
+use FoF\Byobu\Migration\Freeze;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -33,7 +34,7 @@ class PersistRecipients
      */
     protected $screener;
 
-    public function __construct(protected Dispatcher $events)
+    public function __construct(protected Dispatcher $events, protected Freeze $freeze)
     {
     }
 
@@ -49,6 +50,11 @@ class PersistRecipients
 
         if ($this->screener->nothingChanged()) {
             return;
+        }
+
+        // Leaving needs no permission, so the policies alone don't stop it.
+        if ($this->freeze->active()) {
+            throw new PermissionDeniedException('Private discussions have moved to messages');
         }
 
         if ($event->actor->cannot('discussion.startPrivateDiscussionWithBlockers') && $this->screener->hasBlockingUsers()) {
