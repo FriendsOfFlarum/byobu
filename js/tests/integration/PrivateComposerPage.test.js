@@ -3,6 +3,7 @@ import bootstrapForum from '@flarum/jest-config/src/bootstrap/forum';
 import app from 'flarum/forum/app';
 import ComposerState from 'flarum/forum/states/ComposerState';
 import DiscussionComposer from 'flarum/forum/components/DiscussionComposer';
+import PageState from 'flarum/common/states/PageState';
 import patchMithril from '@flarum/core/src/common/utils/patchMithril';
 import forumExtenders from '../../src/forum/extend';
 import PrivateComposerPage from '../../src/forum/components/PrivateComposerPage';
@@ -40,6 +41,7 @@ beforeEach(() => {
 
   document.body.insertAdjacentHTML('beforeend', '<div id="composer"></div>');
   app.composer = new ComposerState();
+  app.current = new PageState(PrivateComposerPage);
 
   jest.spyOn(m.route, 'set').mockImplementation(() => {});
 });
@@ -129,30 +131,69 @@ test('renders the composer with the title already filled in', async () => {
 
 test('replaces a draft the user agrees to discard', async () => {
   await openDraft();
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
+  jest.spyOn(app, 'confirm').mockResolvedValue(true);
 
   await openComposerRoute({ title: 'Hello', content: 'World' });
 
-  expect(window.confirm).toHaveBeenCalled();
+  expect(app.confirm).toHaveBeenCalled();
   expect(app.composer.fields.title()).toBe('Hello');
   expect(app.composer.fields.content()).toBe('World');
 });
 
 test('leaves a draft alone when the user chooses to keep it', async () => {
   await openDraft();
-  jest.spyOn(window, 'confirm').mockReturnValue(false);
+  jest.spyOn(app, 'confirm').mockResolvedValue(false);
 
   await openComposerRoute({ title: 'Hello', content: 'World' });
 
-  expect(window.confirm).toHaveBeenCalled();
+  expect(app.confirm).toHaveBeenCalled();
   expect(app.composer.fields.title()).toBe('Mine');
   expect(app.composer.fields.content()).toBe('My draft');
+});
+
+test('leaves for the target page only once the user has answered', async () => {
+  await openDraft();
+
+  let answer;
+  jest.spyOn(app, 'confirm').mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+
+  const shown = openComposerRoute({ title: 'Hello', content: 'World' });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  expect(app.confirm).toHaveBeenCalled();
+  expect(m.route.set).not.toHaveBeenCalled();
+
+  answer(true);
+  await shown;
+
+  expect(m.route.set).toHaveBeenCalled();
+  expect(app.composer.fields.title()).toBe('Hello');
+  expect(app.composer.fields.content()).toBe('World');
+});
+
+test('stays where the user went when they leave while being asked', async () => {
+  await openDraft();
+
+  let answer;
+  jest.spyOn(app, 'confirm').mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  jest.spyOn(m.route, 'param').mockImplementation((key) => (key === undefined ? { title: 'Hello' } : undefined));
+
+  new PrivateComposerPage().configComposer();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  // The page the user went back to closes the question, which answers no.
+  app.current = new PageState(DiscussionComposer);
+  answer(false);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  expect(m.route.set).not.toHaveBeenCalled();
+  expect(app.composer.fields.title()).toBe('Mine');
 });
 
 test('brings back a minimized draft the user chooses to keep', async () => {
   await openDraft();
   app.composer.minimize();
-  jest.spyOn(window, 'confirm').mockReturnValue(false);
+  jest.spyOn(app, 'confirm').mockResolvedValue(false);
 
   await openComposerRoute({ title: 'Hello', content: 'World' });
 

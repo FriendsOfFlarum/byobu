@@ -26,9 +26,24 @@ export default class PrivateComposerPage extends Page {
     const redirect = params.redirect;
     const target = redirect ? (redirect.startsWith('/') ? redirect : app.route(redirect)) : app.route('byobuPrivate');
 
-    m.route.set(target);
-
     setTimeout(async () => {
+      // Asked here rather than on the target page, whose oninit would close the question.
+      const discard = await app.composer.confirmExit();
+
+      // Leaving while the question is open answers no; don't override where the user went.
+      if (!app.current.matches(PrivateComposerPage)) return;
+
+      m.route.set(target);
+
+      if (!discard) {
+        app.composer.show();
+        return;
+      }
+
+      // As load() does for a visible composer: unmount the old body now, or Mithril reuses one of the same class.
+      app.composer.clear();
+      m.redraw.sync();
+
       const composerProps = {
         user: app.session.user,
         recipients: recipients,

@@ -153,8 +153,14 @@ function controls() {
           'transform-public',
           <Button
             icon="far fa-eye"
-            onclick={() => {
-              if (discussion && confirm(app.translator.trans('fof-byobu.forum.confirm.make_public'))) {
+            onclick={async () => {
+              const confirmed = await app.confirm({
+                message: app.translator.trans('fof-byobu.forum.confirm.make_public'),
+                confirmText: app.translator.trans('fof-byobu.forum.buttons.make_public'),
+                danger: true,
+              });
+
+              if (confirmed) {
                 const recipientGroups = [];
                 const recipientUsers = [];
 
