@@ -392,7 +392,7 @@ class MessagesMigrator
             ->whereIn('byobu_messages_map.discussion_id', $rows->pluck('discussion_id'))
             ->whereColumn('dialog_messages.id', '<=', 'byobu_messages_map.last_message_id')
             ->groupBy('dialog_messages.dialog_id')
-            ->selectRaw('dialog_messages.dialog_id, count(*) as copied')
+            ->select('dialog_messages.dialog_id')->selectRaw('count(*) as copied')
             ->pluck('copied', 'dialog_id');
 
         return $rows->filter(fn (object $row) => (int) $copied->get($row->dialog_id, 0) === (int) $row->message_count)
