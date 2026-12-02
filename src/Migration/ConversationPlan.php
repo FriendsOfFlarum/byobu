@@ -37,7 +37,7 @@ class ConversationPlan
 
     public function isEmpty(): bool
     {
-        // Messages starts a conversation with a message, never a notice.
+        // A discussion with only notices left to copy isn't copied.
         return !in_array('comment', array_map(fn (array $message) => $message['row']['type'], $this->messages), true);
     }
 }

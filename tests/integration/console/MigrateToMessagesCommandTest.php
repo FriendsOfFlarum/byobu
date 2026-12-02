@@ -139,8 +139,7 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
         $dialog = $db->table('dialogs')->sole();
         $this->assertSame('group', $dialog->type);
         $this->assertSame('Planning the trip', $dialog->name);
-        // A starter may take members out in Messages, which Byōbu didn't let them.
-        $this->assertNull($dialog->user_id);
+        $this->assertSame(2, (int) $dialog->user_id);
         $this->assertSame((int) $dialog->id, (int) $db->table('byobu_messages_map')->where('discussion_id', 1)->value('dialog_id'));
 
         $messages = $db->table('dialog_messages')->where('dialog_id', $dialog->id)->orderBy('number')->get();
@@ -339,7 +338,7 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
 
         // The admin only changed who was in it.
         $this->assertFalse((bool) $dialog->anyone_can_reply);
-        $this->assertNull($dialog->user_id);
+        $this->assertSame(2, (int) $dialog->user_id);
 
         $members = $db->table('dialog_user')->where('dialog_id', $dialog->id)->get()->keyBy('user_id');
 
@@ -353,6 +352,27 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
 
         $this->assertSame(['users' => [4]], $notices[2]['attributes']['eventData']);
         $this->assertSame(['groups' => [10]], $notices[5]['attributes']['eventData']);
+    }
+
+    #[Test]
+    public function a_discussion_whose_starter_was_deleted_has_no_starter(): void
+    {
+        $this->database()->table('discussions')->where('id', 1)->update(['user_id' => null]);
+
+        $this->migrate(['--run' => true]);
+
+        $this->assertNull($this->database()->table('dialogs')->sole()->user_id);
+    }
+
+    #[Test]
+    public function a_starter_who_is_not_among_its_recipients_starts_nothing(): void
+    {
+        // Erin reads it only through the Friends group.
+        $this->database()->table('discussions')->where('id', 1)->update(['user_id' => 7]);
+
+        $this->migrate(['--run' => true]);
+
+        $this->assertNull($this->database()->table('dialogs')->sole()->user_id);
     }
 
     #[Test]

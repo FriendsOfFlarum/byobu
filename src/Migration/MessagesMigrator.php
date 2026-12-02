@@ -141,6 +141,10 @@ class MessagesMigrator
             dialog: [
                 'type'       => 'group',
                 'name'       => $title === '' ? null : $title,
+                // Messages lets its starter take members out and bring them back: not someone Byōbu had left out.
+                'user_id'    => $recipients->contains(fn (object $recipient) => $recipient->user_id !== null && (int) $recipient->user_id === (int) $discussion->user_id && $recipient->removed_at === null)
+                    ? (int) $discussion->user_id
+                    : null,
                 'created_at' => $discussion->created_at ?? ($messages[0]['row']['created_at'] ?? Carbon::now()),
                 'updated_at' => Carbon::now(),
             ],
@@ -382,26 +386,17 @@ class MessagesMigrator
             $this->db->table('dialogs')->whereIn('id', $rows->pluck('dialog_id'))->lockForUpdate()->pluck('id');
         }
 
-        $counts = $this->db->table('dialog_messages')
-            ->whereIn('dialog_id', $rows->pluck('dialog_id'))
-            ->groupBy('dialog_id')
-            ->selectRaw('dialog_id, max(id) as last, count(*) as copied')
-            ->get()->keyBy('dialog_id');
+        // Messages sent since the copy are newer: only those up to its last message count.
+        $copied = $this->db->table('dialog_messages')
+            ->join('byobu_messages_map', 'byobu_messages_map.dialog_id', '=', 'dialog_messages.dialog_id')
+            ->whereIn('byobu_messages_map.discussion_id', $rows->pluck('discussion_id'))
+            ->whereColumn('dialog_messages.id', '<=', 'byobu_messages_map.last_message_id')
+            ->groupBy('dialog_messages.dialog_id')
+            ->selectRaw('dialog_messages.dialog_id, count(*) as copied')
+            ->pluck('copied', 'dialog_id');
 
-        $copiedUpTo = fn (object $row) => $this->db->table('dialog_messages')->where('dialog_id', $row->dialog_id)->where('id', '<=', $row->last_message_id)->count();
-
-        return $rows->filter(function (object $row) use ($counts, $copiedUpTo) {
-            $count = $counts->get($row->dialog_id);
-
-            if ($count === null) {
-                return false;
-            }
-
-            // Messages sent since the copy are newer: only those up to its last message count.
-            $copied = (int) $count->last <= (int) $row->last_message_id ? (int) $count->copied : $copiedUpTo($row);
-
-            return $copied === (int) $row->message_count;
-        })->pluck('discussion_id')->map(fn ($id) => (int) $id)->values()->all();
+        return $rows->filter(fn (object $row) => (int) $copied->get($row->dialog_id, 0) === (int) $row->message_count)
+            ->pluck('discussion_id')->map(fn ($id) => (int) $id)->values()->all();
     }
 
     protected function private(): Builder
@@ -546,7 +541,7 @@ class MessagesMigrator
 
             $userId = $authors[(int) ($attributes['id'] ?? 0)] ?? null;
 
-            // Another discussion's post, or one whose author is gone.
+            // Only replies to copied posts whose author remains.
             if ($userId === null) {
                 return $match[0];
             }
