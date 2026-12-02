@@ -34,7 +34,7 @@ class UnfrozenPrivateDiscussionsTest extends TestCase
         $this->extension('fof-byobu');
 
         $this->prepareDatabase([
-            User::class => [$this->normalUser()],
+            User::class   => [$this->normalUser()],
             'discussions' => [
                 ['id' => 1, 'title' => 'Private', 'slug' => 'private', 'comment_count' => 1, 'participant_count' => 1, 'created_at' => '2024-01-01 00:00:00', 'last_posted_at' => '2024-01-01 00:00:00', 'is_private' => 1, 'user_id' => 2, 'first_post_id' => 1, 'last_post_id' => 1, 'last_post_number' => 1],
             ],
