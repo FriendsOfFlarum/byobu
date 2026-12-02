@@ -74,14 +74,15 @@ This copies them. Before copying anything, it freezes private discussions **for 
 - their recipients can't change, and nobody can leave or make them public;
 - the private discussions page points members to Messages.
 
-Each private discussion becomes a group conversation in Messages, named after its title (Messages shows names once **Allow group names** is on in its settings). Its recipients, recipient groups, replies, edits, likes, mentions and how far each member had read all carry over. Replies to a post in the same discussion become mentions of that post's author. Members are not notified or emailed about anything copied.
+Each private discussion becomes a group conversation in Messages, named after its title (Messages shows names once **Allow group names** is on in its settings). Its recipients, recipient groups, replies, edits, likes, mentions and how far each member had read all carry over, as do the notices of recipients being added, removed or leaving. Those removed, or who left, stay out, unless a recipient group still lets them in. Replies to a post in the same discussion become mentions of that post's author. Members are not notified or emailed about anything copied.
+
+Members who refuse private discussions refuse new conversations in Messages, and Byōbu's setting for it is hidden. There, members allowed to message users without permission can still start one with them, rather than those allowed to start private discussions with blockers.
 
 Left out, and counted in the report:
 
 - hidden private discussions, and hidden or unapproved posts, which Messages would show to everyone in the conversation;
-- notices that Messages has no counterpart for, such as recipients being added;
-- on MySQL and MariaDB, a discussion with a post too long for Messages to store;
-- flags, and members' choice to refuse private discussions.
+- notices that Messages has no counterpart for, such as a discussion being locked;
+- flags.
 
 Read receipts in Messages start after the copied messages, as Byōbu never showed who had read what. Receipts on messages sent in Messages before the copy stop showing too.
 

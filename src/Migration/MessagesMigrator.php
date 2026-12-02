@@ -35,8 +35,8 @@ class MessagesMigrator
     /** flarum/messages' ReadReceipts::AFTER_SETTING. */
     public const READ_RECEIPTS_AFTER = 'flarum-messages.read_receipts_after';
 
-    /** dialog_messages.content is TEXT, where posts.content is MEDIUMTEXT. MySQL cuts longer values short. */
-    public const MYSQL_CONTENT_BYTES = 65535;
+    /** flarum/messages' NewRecipients::REFUSE_PREFERENCE. */
+    public const REFUSE_PREFERENCE = 'refuseNewMessages';
 
     protected const INSERT_CHUNK = 200;
 
@@ -55,15 +55,16 @@ class MessagesMigrator
     }
 
     /**
-     * Whether flarum/messages' schema is 2.1's, by the columns it added last.
+     * Whether flarum/messages' migrations have run up to the one that lets a
+     * message hold a post of any length: on MySQL a shorter column cuts it off.
      */
     public function messagesReady(): bool
     {
         return $this->hasTable('dialog_group')
-            && $this->hasColumn('dialogs', 'name')
-            && $this->hasColumn('dialog_user', 'is_recipient')
-            && $this->hasColumn('dialog_messages', 'type')
-            && $this->hasColumn('dialog_messages', 'hidden_at');
+            && $this->db->table('migrations')
+                ->where('extension', 'flarum-messages')
+                ->where('migration', '2026_12_01_000003_change_dialog_messages_content_to_mediumtext')
+                ->exists();
     }
 
     /**
@@ -94,7 +95,6 @@ class MessagesMigrator
         $fingerprint = $this->fingerprint($discussion, $posts);
 
         $approval = $this->hasColumn('posts', 'is_approved');
-        $limit = in_array($this->db->getDriverName(), ['mysql', 'mariadb'], true) ? self::MYSQL_CONTENT_BYTES : null;
         $left = ['unapproved' => 0, 'hidden' => 0, 'private' => 0];
 
         // Messages shows everyone in a conversation every message, a hidden one as deleted. Core showed
@@ -119,20 +119,19 @@ class MessagesMigrator
         $messages = [];
         $dropped = [];
         $rewritten = 0;
-        $tooLong = false;
 
         foreach ($posts as $post) {
-            $row = $this->messageRow($post, $authors, $rewritten);
+            $rows = $this->messageRows($post, $authors, $rewritten);
 
-            if ($row === null) {
+            if ($rows === null) {
                 $dropped[$post->type] = ($dropped[$post->type] ?? 0) + 1;
 
                 continue;
             }
 
-            $tooLong = $tooLong || ($limit !== null && strlen($row['content']) > $limit);
-
-            $messages[] = ['post_id' => (int) $post->id, 'post_number' => (int) $post->number, 'row' => $row];
+            foreach ($rows as $row) {
+                $messages[] = ['post_id' => (int) $post->id, 'post_number' => (int) $post->number, 'row' => $row];
+            }
         }
 
         $title = trim(mb_substr(trim((string) $discussion->title), 0, self::NAME_LENGTH));
@@ -153,7 +152,6 @@ class MessagesMigrator
             hidden: $left['hidden'],
             restricted: $left['private'],
             rewrittenReplies: $rewritten,
-            tooLong: $tooLong,
             fingerprint: $fingerprint,
         );
     }
@@ -188,7 +186,9 @@ class MessagesMigrator
             $messageIds = [];
 
             foreach ($plan->messages as $index => $message) {
-                $messageIds[$message['post_id']] = $ids[$index];
+                if ($message['row']['type'] === 'comment') {
+                    $messageIds[$message['post_id']] = $ids[$index];
+                }
             }
 
             $last = end($plan->messages);
@@ -208,6 +208,7 @@ class MessagesMigrator
                     'user_id'              => $userId,
                     'is_recipient'         => $member['is_recipient'],
                     'joined_at'            => $member['joined_at'],
+                    'left_at'              => $member['left_at'],
                     'last_read_message_id' => $this->readUpTo($numbers, $ids, $member['read_number']),
                     'last_read_at'         => $member['last_read_at'],
                     // Messages' mark for an unread period nobody has been emailed about yet. Null would
@@ -245,11 +246,41 @@ class MessagesMigrator
         $this->db->table('dialogs')
             ->whereIn('id', $this->db->table('byobu_messages_map')->select('dialog_id'))
             ->whereIn('id', fn (Builder $query) => $query->select('dialog_id')->from('dialog_messages')
+                ->where('type', 'comment')
                 ->whereIn('user_id', fn (Builder $query) => $query->select('user_id')->from('group_user')
                     ->where('group_id', Group::ADMINISTRATOR_ID)
                     ->orWhereIn('group_id', fn (Builder $query) => $query->select('group_id')->from('group_permission')
                         ->where('permission', 'dialog.messageUsersWithoutPermission'))))
             ->update(['anyone_can_reply' => true]);
+    }
+
+    /**
+     * Written to the stored preferences directly: a User model only keeps the
+     * preferences of enabled extensions when it saves them.
+     *
+     * @return int How many members refuse new conversations now.
+     */
+    public function copyRefusals(): int
+    {
+        $refusing = fn () => $this->db->table('users')->where('blocks_byobu_pd', true);
+
+        $count = $refusing()->whereNull('preferences')->update(['preferences' => json_encode([self::REFUSE_PREFERENCE => true])]);
+
+        $refusing()->whereNotNull('preferences')->select('id')->chunkById(500, function (Collection $users) use (&$count) {
+            $this->db->transaction(function () use ($users, &$count) {
+                // Locked: members can still save other preferences meanwhile.
+                foreach ($this->db->table('users')->whereIn('id', $users->pluck('id'))->lockForUpdate()->get(['id', 'preferences']) as $user) {
+                    $preferences = json_decode((string) $user->preferences, true);
+                    $preferences = is_array($preferences) ? $preferences : [];
+                    $preferences[self::REFUSE_PREFERENCE] = true;
+
+                    $this->db->table('users')->where('id', $user->id)->update(['preferences' => json_encode($preferences)]);
+                    $count++;
+                }
+            });
+        });
+
+        return $count;
     }
 
     /**
@@ -422,9 +453,9 @@ class MessagesMigrator
     /**
      * @param array<int, int|null> $authors Of the discussion's posts, by post ID.
      *
-     * @return array<string, mixed>|null Null for a post with no counterpart.
+     * @return list<array<string, mixed>>|null Null for a post with no counterpart.
      */
-    protected function messageRow(object $post, array $authors, int &$rewritten): ?array
+    protected function messageRows(object $post, array $authors, int &$rewritten): ?array
     {
         $row = [
             'user_id'        => $post->user_id,
@@ -437,19 +468,63 @@ class MessagesMigrator
 
         switch ($post->type) {
             case 'comment':
-                return $row + ['type' => 'comment', 'content' => $this->rewriteReplies((string) $post->content, $authors, $rewritten)];
+                return [$row + ['type' => 'comment', 'content' => $this->rewriteReplies((string) $post->content, $authors, $rewritten)]];
 
             case 'discussionRenamed':
                 $titles = json_decode((string) $post->content, true);
                 $name = is_array($titles) && isset($titles[1]) ? trim(mb_substr(trim((string) $titles[1]), 0, self::NAME_LENGTH)) : '';
 
-                return $post->user_id === null ? null : $row + ['type' => 'renamed', 'content' => json_encode(['name' => $name === '' ? null : $name])];
+                return [$row + ['type' => 'renamed', 'content' => json_encode(['name' => $name === '' ? null : $name])]];
 
             case 'recipientLeft':
-                return $post->user_id === null ? null : $row + ['type' => 'userLeft', 'content' => '{}'];
+                return $post->user_id === null ? null : [$row + ['type' => 'userLeft', 'content' => '{}']];
+
+            case 'recipientsModified':
+                return $this->membershipNotices($row, $post->user_id === null ? null : (int) $post->user_id, json_decode((string) $post->content, true));
         }
 
         return null;
+    }
+
+    /**
+     * Taking yourself out is leaving in Messages, which doesn't let members
+     * remove themselves.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function membershipNotices(array $row, ?int $actorId, mixed $content): array
+    {
+        $ids = fn (string $state, string $type) => array_values(array_unique(array_map('intval', (array) ($content[$state][$type] ?? []))));
+
+        // Who a discussion started with, which Messages posts nothing for.
+        if (!is_array($content) || ($ids('old', 'users') === [] && $ids('old', 'groups') === [])) {
+            return [];
+        }
+
+        $notices = [];
+        $notice = fn (string $type, array $data = []) => $row + ['type' => $type, 'content' => json_encode((object) $data)];
+
+        $removedUsers = array_values(array_diff($ids('old', 'users'), $ids('new', 'users')));
+
+        if ($actorId !== null && in_array($actorId, $removedUsers, true)) {
+            $notices[] = $notice('userLeft');
+            $removedUsers = array_values(array_diff($removedUsers, [$actorId]));
+        }
+
+        foreach ([
+            'usersAdded'    => ['users', array_values(array_diff($ids('new', 'users'), $ids('old', 'users')))],
+            'usersRemoved'  => ['users', $removedUsers],
+            'groupsAdded'   => ['groups', array_values(array_diff($ids('new', 'groups'), $ids('old', 'groups')))],
+            'groupsRemoved' => ['groups', array_values(array_diff($ids('old', 'groups'), $ids('new', 'groups')))],
+        ] as $type => [$key, $changed]) {
+            if ($changed !== []) {
+                $notices[] = $notice($type, [$key => $changed]);
+            }
+        }
+
+        return $notices;
     }
 
     /**
@@ -490,10 +565,11 @@ class MessagesMigrator
      * recipient group only get a row when there is a read position to keep,
      * as flarum/messages gives them one when they first read.
      *
-     * Someone removed individually isn't marked as having left: in Byōbu a
-     * recipient group still let them in, and a left_at would keep them out.
+     * Those taken out, or who left, are marked as having left, so a recipient
+     * group added later doesn't bring them back. Not those a recipient group
+     * still lets in, as Byōbu did: a left_at would shut them out.
      *
-     * @return array<int, array{is_recipient: bool, joined_at: mixed, read_number: int, last_read_at: mixed}>
+     * @return array<int, array{is_recipient: bool, joined_at: mixed, left_at: mixed, read_number: int, last_read_at: mixed}>
      */
     protected function members(object $discussion): array
     {
@@ -504,6 +580,10 @@ class MessagesMigrator
         $activeRecipients = fn (Builder $query) => $query->select('user_id')->from('recipients')
             ->where('discussion_id', $discussion->id)->whereNotNull('user_id')->whereNull('removed_at');
 
+        $inRecipientGroups = fn (Builder $query) => $query->select('user_id')->from('group_user')
+            ->whereIn('group_id', fn (Builder $query) => $query->select('group_id')->from('recipients')
+                ->where('discussion_id', $discussion->id)->whereNotNull('group_id')->whereNull('removed_at'));
+
         $recipients = $this->db->table('recipients')
             ->join('users', 'users.id', '=', 'recipients.user_id')
             ->where('recipients.discussion_id', $discussion->id)->whereNull('recipients.removed_at')
@@ -512,9 +592,7 @@ class MessagesMigrator
             ->get();
 
         $groupMembers = $this->db->table('users')
-            ->whereIn('users.id', fn (Builder $query) => $query->select('user_id')->from('group_user')
-                ->whereIn('group_id', fn (Builder $query) => $query->select('group_id')->from('recipients')
-                    ->where('discussion_id', $discussion->id)->whereNotNull('group_id')->whereNull('removed_at')))
+            ->whereIn('users.id', $inRecipientGroups)
             ->whereNotIn('users.id', $activeRecipients)
             ->tap($read)
             ->where(function (Builder $query) use ($discussion) {
@@ -526,9 +604,20 @@ class MessagesMigrator
             })
             ->get();
 
+        $removed = $this->db->table('recipients')
+            ->join('users', 'users.id', '=', 'recipients.user_id')
+            ->where('recipients.discussion_id', $discussion->id)->whereNotNull('recipients.removed_at')
+            ->whereNotIn('users.id', $activeRecipients)
+            ->whereNotIn('users.id', $inRecipientGroups)
+            ->select('recipients.created_at as joined_at', 'recipients.removed_at as left_at')
+            ->tap($read)
+            // Removed more than once, the last time counts.
+            ->orderByDesc('recipients.removed_at')
+            ->get();
+
         $members = [];
 
-        foreach ([[true, $recipients], [false, $groupMembers]] as [$isRecipient, $rows]) {
+        foreach ([[true, $recipients], [false, $groupMembers], [false, $removed]] as [$isRecipient, $rows]) {
             foreach ($rows as $row) {
                 $userId = (int) $row->id;
 
@@ -546,7 +635,8 @@ class MessagesMigrator
 
                 $members[$userId] = [
                     'is_recipient' => $isRecipient,
-                    'joined_at'    => ($isRecipient ? $row->joined_at : null) ?? $discussion->created_at ?? Carbon::now(),
+                    'joined_at'    => ($row->joined_at ?? null) ?? $discussion->created_at ?? Carbon::now(),
+                    'left_at'      => $row->left_at ?? null,
                     'read_number'  => $readNumber,
                     'last_read_at' => $lastReadAt,
                 ];

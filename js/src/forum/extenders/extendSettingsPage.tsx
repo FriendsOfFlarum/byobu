@@ -4,6 +4,9 @@ import Switch from 'flarum/common/components/Switch';
 
 export default function extendSettingsPage() {
   extend('flarum/forum/components/SettingsPage', 'privacyItems', function (items) {
+    // Moved to Messages' own setting, which the migration copied this one into.
+    if (app.forum.attribute('byobuFrozen')) return;
+
     items.add(
       'byobu-block-dm',
       <Switch

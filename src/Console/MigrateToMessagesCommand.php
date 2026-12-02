@@ -36,15 +36,15 @@ class MigrateToMessagesCommand extends Command
         }
 
         if (!$extensions->isEnabled('flarum-messages') || !$migrator->messagesReady()) {
-            $this->error('Enable flarum/messages 2.1 or later, and run its migrations, first: its tables are what the discussions are copied into.');
+            $this->error('Enable flarum/messages 2.1.0-beta.3 or later, and run its migrations, first: its tables are what the discussions are copied into.');
 
             return self::FAILURE;
         }
 
-        return $this->option('run') ? $this->copy($migrator, $freeze) : $this->report($migrator, $settings, $db);
+        return $this->option('run') ? $this->copy($migrator, $freeze) : $this->report($migrator, $freeze, $settings, $db);
     }
 
-    protected function report(MessagesMigrator $migrator, SettingsRepositoryInterface $settings, ConnectionInterface $db): int
+    protected function report(MessagesMigrator $migrator, Freeze $freeze, SettingsRepositoryInterface $settings, ConnectionInterface $db): int
     {
         $totals = $this->plan($migrator, false, fn () => null);
 
@@ -64,8 +64,8 @@ class MigrateToMessagesCommand extends Command
 
         $blockers = $db->table('users')->where('blocks_byobu_pd', true)->count();
 
-        if ($blockers > 0) {
-            $this->warn("$blockers members refuse private discussions. That choice doesn't carry over to flarum/messages.");
+        if ($blockers > 0 && !$freeze->active()) {
+            $this->line("$blockers members refuse private discussions, and will refuse new conversations in flarum/messages. There, those allowed to message users without permission can still start one with them, rather than those allowed to start private discussions with blockers.");
         }
 
         $allowed = array_map('intval', json_decode((string) $settings->get('flarum-messages.recipient_groups', '[]'), true) ?: []);
@@ -89,6 +89,11 @@ class MigrateToMessagesCommand extends Command
 
     protected function copy(MessagesMigrator $migrator, Freeze $freeze): int
     {
+        // Once only: by a later run, members may have changed their minds in Messages.
+        if (!$freeze->active()) {
+            $this->info($migrator->copyRefusals().' members who refuse private discussions now refuse new conversations.');
+        }
+
         // Requests already past their permission check can still write; purging notices those.
         $freeze->freeze();
         $this->info('Private discussions are frozen: they can be read, but not written to.');
@@ -150,23 +155,17 @@ class MigrateToMessagesCommand extends Command
     }
 
     /**
-     * @return array{discussions: int, empty: int, tooLong: list<int>, messages: int, unapproved: int, hidden: int, restricted: int, replies: int, dropped: array<string, int>}
+     * @return array{discussions: int, empty: int, messages: int, unapproved: int, hidden: int, restricted: int, replies: int, dropped: array<string, int>}
      */
     protected function plan(MessagesMigrator $migrator, bool $withMembers, callable $each): array
     {
-        $totals = ['discussions' => 0, 'empty' => 0, 'tooLong' => [], 'messages' => 0, 'unapproved' => 0, 'hidden' => 0, 'restricted' => 0, 'replies' => 0, 'dropped' => []];
+        $totals = ['discussions' => 0, 'empty' => 0, 'messages' => 0, 'unapproved' => 0, 'hidden' => 0, 'restricted' => 0, 'replies' => 0, 'dropped' => []];
 
         foreach ($migrator->pending()->select('discussions.*')->lazyById(100, 'discussions.id', 'id') as $discussion) {
             $plan = $migrator->plan($discussion, $withMembers);
 
             if ($plan->isEmpty()) {
                 $totals['empty']++;
-
-                continue;
-            }
-
-            if ($plan->tooLong) {
-                $totals['tooLong'][] = $plan->discussionId;
 
                 continue;
             }
@@ -199,10 +198,6 @@ class MigrateToMessagesCommand extends Command
 
         if ($totals['empty'] > 0) {
             $this->line("Left out with nothing in them to copy: {$totals['empty']}.");
-        }
-
-        if ($totals['tooLong']) {
-            $this->warn('Left out, as a post is longer than flarum/messages can store: '.implode(', ', $totals['tooLong']).'.');
         }
 
         if ($totals['replies'] > 0) {
