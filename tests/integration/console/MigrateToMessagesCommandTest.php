@@ -439,6 +439,37 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
     }
 
     #[Test]
+    public function replies_to_posts_purging_deletes_no_longer_point_at_them(): void
+    {
+        $this->prepareDatabase([
+            'discussions' => [
+                ['id' => 5, 'title' => 'Another private one', 'slug' => 'd5', 'comment_count' => 1, 'participant_count' => 1, 'created_at' => '2024-01-01 00:00:00', 'last_posted_at' => '2024-01-01 00:00:00', 'is_private' => true, 'user_id' => 4, 'first_post_id' => 14, 'last_post_id' => 14, 'last_post_number' => 1],
+            ],
+            'posts' => [
+                // By an account since deleted.
+                ['id' => 12, 'discussion_id' => 1, 'number' => 8, 'user_id' => null, 'type' => 'comment', 'content' => '<t><p>Gone</p></t>', 'created_at' => '2024-01-07 00:00:00', 'is_private' => 0],
+                // Replies to it, to a hidden post of this discussion, and to a post of another one being copied.
+                ['id' => 13, 'discussion_id' => 1, 'number' => 9, 'user_id' => 2, 'type' => 'comment', 'content' => '<r><p><POSTMENTION discussionid="1" displayname="[deleted]" id="12" number="8">@"[deleted]"#p12</POSTMENTION> <POSTMENTION discussionid="1" displayname="alice" id="6" number="6">@"alice"#p6</POSTMENTION> <POSTMENTION discussionid="5" displayname="bob" id="14" number="1">@"bob"#p14</POSTMENTION></p></r>', 'created_at' => '2024-01-08 00:00:00', 'is_private' => 0],
+                ['id' => 14, 'discussion_id' => 5, 'number' => 1, 'user_id' => 4, 'type' => 'comment', 'content' => '<t><p>Elsewhere</p></t>', 'created_at' => '2024-01-01 00:00:00', 'is_private' => 0],
+            ],
+            'recipients' => [
+                ['id' => 9, 'discussion_id' => 5, 'user_id' => 4, 'group_id' => null, 'created_at' => '2024-01-01 00:00:00', 'updated_at' => '2024-01-01 00:00:00', 'removed_at' => null],
+            ],
+        ]);
+
+        $output = $this->migrate(['--run' => true]);
+
+        $db = $this->database();
+        $message = $db->table('dialog_messages')
+            ->where('dialog_id', $db->table('byobu_messages_map')->where('discussion_id', 1)->value('dialog_id'))
+            ->orderByDesc('number')->first();
+
+        $this->assertSame('<r><p>@[deleted] <USERMENTION displayname="alice" id="3">@"alice"#3</USERMENTION> <USERMENTION displayname="bob" id="4">@"bob"#4</USERMENTION></p></r>', $message->content);
+        $this->assertSame([3, 4], $this->ids($db->table('dialog_message_mentions_user')->where('dialog_message_id', $message->id)->orderBy('mentions_user_id')->pluck('mentions_user_id')));
+        $this->assertStringContainsString('Replies to posts in private discussions, which become mentions of their author: 4.', $output);
+    }
+
+    #[Test]
     public function each_member_who_refuses_is_counted_once(): void
     {
         $this->prepareDatabase([

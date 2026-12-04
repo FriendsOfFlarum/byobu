@@ -117,7 +117,7 @@ class MessagesMigrator
             return $reason === null;
         });
 
-        $authors = $posts->pluck('user_id', 'id')->all();
+        $authors = $this->repliedToAuthors($posts);
 
         $messages = [];
         $dropped = [];
@@ -584,9 +584,39 @@ class MessagesMigrator
     }
 
     /**
-     * flarum/messages can't reply to a message: a reply to a post of the same
-     * discussion becomes a mention of whoever wrote it, rather than a reply to
-     * a post nobody can see any more.
+     * Who wrote the posts these reply to that purging deletes: any in a private
+     * discussion being copied, left-out posts of this one included.
+     *
+     * @param Collection<int, \stdClass> $posts
+     *
+     * @return array<int, int|null> By post ID; null for an account since deleted.
+     */
+    protected function repliedToAuthors(Collection $posts): array
+    {
+        $ids = $posts->where('type', 'comment')
+            ->flatMap(fn (object $post) => Utils::getAttributeValues((string) $post->content, 'POSTMENTION', 'id'))
+            ->map(fn ($id) => (int) $id)->unique()->values();
+
+        $authors = [];
+
+        foreach ($ids->chunk(500) as $chunk) {
+            $rows = $this->db->table('posts')
+                ->whereIn('id', $chunk->all())
+                ->whereIn('discussion_id', $this->private()->whereNull('discussions.hidden_at')->select('discussions.id'))
+                ->get(['id', 'user_id']);
+
+            foreach ($rows as $row) {
+                $authors[(int) $row->id] = $row->user_id === null ? null : (int) $row->user_id;
+            }
+        }
+
+        return $authors;
+    }
+
+    /**
+     * flarum/messages can't reply to a message, and purging deletes the posts
+     * replied to: such a reply becomes a mention of whoever wrote the post, or
+     * plain text once their account is gone.
      *
      * @param array<int, int|null> $authors
      */
@@ -600,16 +630,22 @@ class MessagesMigrator
             preg_match_all('/(\w+)="([^"]*)"/', $match[1], $pairs, PREG_SET_ORDER);
             $attributes = array_column($pairs, 2, 1);
 
-            $userId = $authors[(int) ($attributes['id'] ?? 0)] ?? null;
+            $postId = (int) ($attributes['id'] ?? 0);
 
-            // Only replies to copied posts whose author remains.
-            if ($userId === null) {
+            // Posts purging keeps go on pointing at them.
+            if (!array_key_exists($postId, $authors)) {
                 return $match[0];
             }
 
             $rewritten++;
 
             $name = $attributes['displayname'] ?? '';
+            $userId = $authors[$postId];
+
+            if ($userId === null) {
+                return htmlspecialchars('@'.html_entity_decode($name, ENT_QUOTES | ENT_XML1, 'UTF-8'), ENT_XML1 | ENT_NOQUOTES, 'UTF-8');
+            }
+
             $text = htmlspecialchars('@"'.html_entity_decode($name, ENT_QUOTES | ENT_XML1, 'UTF-8').'"#'.$userId, ENT_XML1 | ENT_NOQUOTES, 'UTF-8');
 
             return '<USERMENTION displayname="'.$name.'" id="'.(int) $userId.'">'.$text.'</USERMENTION>';

@@ -203,7 +203,7 @@ class MigrateToMessagesCommand extends Command
         }
 
         if ($totals['replies'] > 0) {
-            $this->line("Replies to posts in the same discussion, which become mentions of their author: {$totals['replies']}.");
+            $this->line("Replies to posts in private discussions, which become mentions of their author: {$totals['replies']}.");
         }
 
         if ($totals['unapproved'] > 0) {
