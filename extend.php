@@ -24,6 +24,7 @@ use Flarum\Group\Group;
 use Flarum\Mcp\Capability\McpContext;
 use Flarum\Mcp\Extend\Mcp;
 use Flarum\Post\Event\Saving as PostSaving;
+use Flarum\Post\Post;
 use Flarum\User\Event\Saving as UserSaving;
 use Flarum\User\Search\UserSearcher;
 use Flarum\User\User;
@@ -114,7 +115,9 @@ return [
     // whether they are private, like those the endpoints above list.
     (new Extend\ApiResource(Resource\PostResource::class))
         ->endpoint(Endpoint\Index::class, function (Endpoint\Index $endpoint) {
-            return $endpoint->eagerLoadWhenIncluded(['discussion' => ['discussion.activeRecipients']]);
+            return $endpoint->eagerLoadWhenIncluded(['discussion' => ['discussion.activeRecipients']])
+                // FrozenPostPolicy asks it of every post's discussion, included or not.
+                ->eagerLoad(fn () => resolve(Migration\Freeze::class)->active() ? ['discussion.activeRecipients'] : []);
         }),
 
     (new Extend\ApiResource(Resource\NotificationResource::class))
@@ -126,7 +129,9 @@ return [
         ->whenExtensionEnabled('flarum-flags', fn () => [
             (new Extend\ApiResource(FlagResource::class))
                 ->endpoint(Endpoint\Index::class, function (Endpoint\Index $endpoint) {
-                    return $endpoint->eagerLoadWhenIncluded(['post.discussion' => ['post.discussion.activeRecipients']]);
+                    return $endpoint->eagerLoadWhenIncluded(['post.discussion' => ['post.discussion.activeRecipients']])
+                        // FrozenPostPolicy asks it of every included post's discussion.
+                        ->eagerLoad(fn (array $included) => in_array('post', $included, true) && resolve(Migration\Freeze::class)->active() ? ['post.discussion.activeRecipients'] : []);
                 }),
         ])
         ->whenExtensionEnabled('flarum-mcp', fn () => [
@@ -166,7 +171,10 @@ return [
         ->namespace('fof-byobu', __DIR__.'/resources/views'),
 
     (new Extend\Policy())
-        ->modelPolicy(Discussion::class, Access\DiscussionPolicy::class),
+        ->modelPolicy(Discussion::class, Access\DiscussionPolicy::class)
+        ->modelPolicy(Discussion::class, Access\FrozenDiscussionPolicy::class)
+        ->modelPolicy(Post::class, Access\FrozenPostPolicy::class)
+        ->globalPolicy(Access\FrozenGlobalPolicy::class),
 
     (new Extend\ModelVisibility(Discussion::class))
         ->scope(Access\ScopeDiscussionVisibility::class, 'viewPrivate'),
@@ -194,6 +202,9 @@ return [
     (new Extend\ServiceProvider())
         ->register(Provider\ByobuProvider::class),
 
+    (new Extend\Console())
+        ->command(Console\MigrateToMessagesCommand::class),
+
     (new Extend\ModelPrivate(Discussion::class))
         ->checker(Listeners\GetModelIsPrivate::class),
 
@@ -210,7 +221,9 @@ return [
         ->default('fof-byobu.makePublic', false)
         ->default('fof-byobu.hide_from_all_discussions_page', false)
         ->default('fof-byobu.icon-badge', 'far fa-map')
-        ->default('fof-byobu.icon-postAction', 'far fa-map'),
+        ->default('fof-byobu.icon-postAction', 'far fa-map')
+        ->default(Migration\Freeze::SETTING, false)
+        ->serializeToForum('byobuFrozen', Migration\Freeze::SETTING, 'boolval'),
 
     (new Extend\Middleware('forum'))
         ->add(Middleware\GuestAccessToPrivateRoutePrevention::class),

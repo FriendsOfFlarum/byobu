@@ -4,6 +4,9 @@ import Switch from 'flarum/common/components/Switch';
 
 export default function extendSettingsPage() {
   extend('flarum/forum/components/SettingsPage', 'privacyItems', function (items) {
+    // Frozen private discussions take no new recipients to refuse; Messages has its own setting.
+    if (app.forum.attribute('byobuFrozen')) return;
+
     items.add(
       'byobu-block-dm',
       <Switch

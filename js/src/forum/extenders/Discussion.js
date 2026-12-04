@@ -123,7 +123,7 @@ function controls() {
         )
       );
     }
-    if (discussion && discussion.recipientUsers?.().find?.((user) => user?.id() === app.session.user?.id())) {
+    if (discussion && !app.forum.attribute('byobuFrozen') && discussion.recipientUsers?.().find?.((user) => user?.id() === app.session.user?.id())) {
       items.add(
         'remove',
         Button.component(
