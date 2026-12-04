@@ -62,7 +62,7 @@ Enable Messages (2.1 or later) and run `php flarum migrate` first. Then, from th
 php flarum byobu:migrate-to-messages
 ```
 
-This only reports what would be copied, what will be left out and why, and anything to set up in Messages first, such as the groups it allows as recipients. Nothing is changed.
+This only reports what would be copied, what will be left out and why, and anything to set up in Messages first. Nothing is changed.
 
 ```sh
 php flarum byobu:migrate-to-messages --run
@@ -75,6 +75,8 @@ This copies them. Before copying anything, it freezes private discussions **for 
 - the private discussions page points members to Messages.
 
 Each private discussion becomes a group conversation in Messages, named after its title (Messages shows names once **Allow group names** is on in its settings). Its recipients, recipient groups, replies, edits, likes, mentions and how far each member had read all carry over, as do the notices of recipients being added, removed or leaving. Those removed, or who left, stay out, unless a recipient group still lets them in. Replies to a post in the same discussion become mentions of that post's author. Whoever started the discussion, if still among its recipients, starts the conversation. In Messages, that lets them take people (other than administrators) and recipient groups out, and, if they may start conversations, bring back those who left or were taken out. Members are not notified or emailed about anything copied.
+
+Messages only lets members address the recipient groups chosen in its settings. Each group the copied conversations have is added to them, so one taken out of a conversation can be brought back; who may message groups at all is still Messages' own permission.
 
 Members who refuse private discussions refuse new conversations in Messages, and Byōbu's setting for it is hidden. There, members allowed to message users without permission can still start one with them, rather than those allowed to start private discussions with blockers.
 

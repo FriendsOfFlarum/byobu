@@ -127,6 +127,30 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
         $this->assertArrayNotHasKey('refuseNewMessages', json_decode($this->database()->table('users')->where('id', 6)->value('preferences'), true));
         $this->assertSame(0, $this->database()->table('dialogs')->count());
         $this->assertFalse((bool) $this->database()->table('settings')->where('key', Freeze::SETTING)->value('value'));
+        $this->assertStringContainsString('--run adds them to its recipient groups', $output);
+        $this->assertNull($this->database()->table('settings')->where('key', 'flarum-messages.recipient_groups')->value('value'));
+    }
+
+    #[Test]
+    public function it_lets_the_copied_recipient_groups_be_messaged(): void
+    {
+        $this->setting('flarum-messages.recipient_groups', '[4]');
+
+        $output = $this->migrate(['--run' => true]);
+
+        $this->assertStringContainsString('Added to the recipient groups of flarum/messages, as copied conversations have them: Friends.', $output);
+        $this->assertSame([4, self::FRIENDS], json_decode($this->database()->table('settings')->where('key', 'flarum-messages.recipient_groups')->value('value'), true));
+    }
+
+    #[Test]
+    public function recipient_groups_already_allowed_are_left_as_they_are(): void
+    {
+        $this->setting('flarum-messages.recipient_groups', '[10,4]');
+
+        $output = $this->migrate(['--run' => true]);
+
+        $this->assertStringNotContainsString('Added to the recipient groups', $output);
+        $this->assertSame('[10,4]', $this->database()->table('settings')->where('key', 'flarum-messages.recipient_groups')->value('value'));
     }
 
     #[Test]

@@ -35,6 +35,9 @@ class MessagesMigrator
     /** flarum/messages' ReadReceipts::AFTER_SETTING. */
     public const READ_RECEIPTS_AFTER = 'flarum-messages.read_receipts_after';
 
+    /** flarum/messages' RecipientGroups::SETTING. */
+    public const RECIPIENT_GROUPS = 'flarum-messages.recipient_groups';
+
     /** flarum/messages' NewRecipients::REFUSE_PREFERENCE. */
     public const REFUSE_PREFERENCE = 'refuseNewMessages';
 
@@ -256,6 +259,63 @@ class MessagesMigrator
                     ->orWhereIn('group_id', fn (Builder $query) => $query->select('group_id')->from('group_permission')
                         ->where('permission', 'dialog.messageUsersWithoutPermission'))))
             ->update(['anyone_can_reply' => true]);
+    }
+
+    /**
+     * Recipient groups of the discussions still to copy that flarum/messages
+     * doesn't let members address.
+     *
+     * @return Collection<int, string> Their plural names, by ID.
+     */
+    public function unlistedGroupsToCopy(): Collection
+    {
+        return $this->unlistedGroups($this->db->table('recipients')->select('group_id')
+            ->whereIn('discussion_id', $this->pending()->select('discussions.id'))
+            ->whereNotNull('group_id')->whereNull('removed_at'));
+    }
+
+    /**
+     * Lets members address the groups copied conversations have, as Byōbu let
+     * them receive private discussions: otherwise a group taken out of one
+     * couldn't be brought back. Who may address groups at all is still
+     * flarum/messages' permission.
+     *
+     * @return Collection<int, string> The plural names of the groups added, by ID.
+     */
+    public function allowCopiedGroups(): Collection
+    {
+        $added = $this->unlistedGroups($this->db->table('dialog_group')->select('group_id')
+            ->whereIn('dialog_id', $this->db->table('byobu_messages_map')->select('dialog_id')));
+
+        if ($added->isNotEmpty()) {
+            $this->settings->set(self::RECIPIENT_GROUPS, json_encode([...$this->recipientGroups(), ...$added->keys()->map(fn ($id) => (int) $id)->all()]));
+        }
+
+        return $added;
+    }
+
+    /**
+     * Guests and members are left out: flarum/messages never lets them be addressed.
+     *
+     * @return Collection<int, string>
+     */
+    protected function unlistedGroups(Builder $groupIds): Collection
+    {
+        return $this->db->table('groups')
+            ->whereIn('id', $groupIds)
+            ->whereNotIn('id', [...$this->recipientGroups(), Group::GUEST_ID, Group::MEMBER_ID])
+            ->orderBy('id')
+            ->pluck('name_plural', 'id');
+    }
+
+    /**
+     * @return list<int>
+     */
+    protected function recipientGroups(): array
+    {
+        $ids = json_decode((string) $this->settings->get(self::RECIPIENT_GROUPS, '[]'), true);
+
+        return is_array($ids) ? array_values(array_map('intval', $ids)) : [];
     }
 
     /**

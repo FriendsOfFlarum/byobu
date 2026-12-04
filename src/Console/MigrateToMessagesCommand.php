@@ -68,14 +68,10 @@ class MigrateToMessagesCommand extends Command
             $this->line("$blockers members refuse private discussions, and will refuse new conversations in flarum/messages. There, those allowed to message users without permission can still start one with them, rather than those allowed to start private discussions with blockers.");
         }
 
-        $allowed = array_map('intval', json_decode((string) $settings->get('flarum-messages.recipient_groups', '[]'), true) ?: []);
-        $missing = $db->table('groups')
-            ->whereIn('id', $db->table('recipients')->select('group_id')->whereIn('discussion_id', $pending)->whereNotNull('group_id')->whereNull('removed_at'))
-            ->whereNotIn('id', $allowed)
-            ->pluck('name_plural');
+        $unlisted = $migrator->unlistedGroupsToCopy();
 
-        if ($missing->isNotEmpty()) {
-            $this->line('Groups that receive private discussions but can\'t be messaged in flarum/messages: '.$missing->implode(', ').'. Copied conversations keep them; add them to Messages\' recipient groups to start new ones.');
+        if ($unlisted->isNotEmpty()) {
+            $this->line('Groups that receive private discussions but can\'t be messaged in flarum/messages: '.$unlisted->implode(', ').'. --run adds them to its recipient groups, as the copied conversations keep them.');
         }
 
         if (!$settings->get('flarum-messages.allow_group_names')) {
@@ -115,6 +111,12 @@ class MigrateToMessagesCommand extends Command
         $migrator->finish();
 
         $this->summary($totals, $migrator);
+
+        $added = $migrator->allowCopiedGroups();
+
+        if ($added->isNotEmpty()) {
+            $this->info('Added to the recipient groups of flarum/messages, as copied conversations have them: '.$added->implode(', ').'.');
+        }
 
         if ($failed > 0) {
             $this->error("$failed discussions failed and were left out. Run --run again to retry them.");
