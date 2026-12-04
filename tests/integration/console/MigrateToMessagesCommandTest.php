@@ -439,6 +439,21 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
     }
 
     #[Test]
+    public function each_member_who_refuses_is_counted_once(): void
+    {
+        $this->prepareDatabase([
+            User::class => [
+                ['id' => 8, 'username' => 'frank', 'email' => 'frank@example.com', 'password' => 'too-obscure', 'is_email_confirmed' => 1, 'blocks_byobu_pd' => 1, 'preferences' => null],
+            ],
+        ]);
+
+        $output = $this->migrate(['--run' => true]);
+
+        $this->assertStringContainsString('2 members who refuse private discussions now refuse new conversations.', $output);
+        $this->assertSame(['refuseNewMessages' => true], json_decode($this->database()->table('users')->where('id', 8)->value('preferences'), true));
+    }
+
+    #[Test]
     public function a_post_longer_than_text_holds_is_copied_whole(): void
     {
         $content = '<t><p>'.str_repeat('a', 70000).'</p></t>';

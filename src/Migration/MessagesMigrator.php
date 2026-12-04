@@ -328,8 +328,9 @@ class MessagesMigrator
     {
         $refusing = fn () => $this->db->table('users')->where('blocks_byobu_pd', true);
 
-        $count = $refusing()->whereNull('preferences')->update(['preferences' => json_encode([self::REFUSE_PREFERENCE => true])]);
+        $count = 0;
 
+        // Before those with none, which the update below would give some to count again.
         $refusing()->whereNotNull('preferences')->select('id')->chunkById(500, function (Collection $users) use (&$count) {
             $this->db->transaction(function () use ($users, &$count) {
                 // Locked: members can still save other preferences meanwhile.
@@ -344,7 +345,7 @@ class MessagesMigrator
             });
         });
 
-        return $count;
+        return $count + $refusing()->whereNull('preferences')->update(['preferences' => json_encode([self::REFUSE_PREFERENCE => true])]);
     }
 
     /**
