@@ -19,8 +19,8 @@ return [
         });
     },
     'down' => function (Builder $schema) {
-        $schema->table('recipients', function (Blueprint $table) {
-            $table->integer('user_id')->unsigned()->change();
-        });
+        // Group recipients have no user, so user_id can't be required again:
+        // a non-strict connection would set theirs to 0. Rolling back further
+        // drops the recipients table anyway.
     },
 ];
