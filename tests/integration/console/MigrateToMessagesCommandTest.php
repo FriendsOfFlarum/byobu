@@ -417,7 +417,7 @@ class MigrateToMessagesCommandTest extends ConsoleTestCase
 
         $output = $this->migrate(['--run' => true]);
 
-        $this->assertStringContainsString('Enable flarum/messages 2.1.0-beta.3 or later', $output);
+        $this->assertStringContainsString('Enable flarum/messages 2.1.0-beta.4 or later', $output);
         $this->assertSame(0, $this->database()->table('dialogs')->count());
     }
 

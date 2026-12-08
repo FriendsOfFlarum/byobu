@@ -14,6 +14,7 @@ namespace FoF\Byobu\Migration;
 use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Group\Group;
+use Flarum\Messages\Access\MessagingPermission;
 use Flarum\Notification\Notification;
 use Flarum\Post\Post;
 use Flarum\Settings\SettingsRepositoryInterface;
@@ -58,12 +59,15 @@ class MessagesMigrator
     }
 
     /**
-     * Whether flarum/messages' migrations have run up to the one that lets a
-     * message hold a post of any length: on MySQL a shorter column cuts it off.
+     * Whether the installed flarum/messages stops conversation starters taking
+     * administrators out, and its migrations have run up to the one that lets a
+     * message hold a post of any length (on MySQL a shorter column cuts it off).
      */
     public function messagesReady(): bool
     {
-        return $this->hasTable('dialog_group')
+        // @phpstan-ignore function.alreadyNarrowedType
+        return method_exists(MessagingPermission::class, 'canRemoveAdministrators')
+            && $this->hasTable('dialog_group')
             && $this->db->table('migrations')
                 ->where('extension', 'flarum-messages')
                 ->where('migration', '2026_12_01_000003_change_dialog_messages_content_to_mediumtext')

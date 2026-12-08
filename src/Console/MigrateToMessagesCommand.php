@@ -36,7 +36,7 @@ class MigrateToMessagesCommand extends Command
         }
 
         if (!$extensions->isEnabled('flarum-messages') || !$migrator->messagesReady()) {
-            $this->error('Enable flarum/messages 2.1.0-beta.3 or later, and run its migrations, first: its tables are what the discussions are copied into.');
+            $this->error('Enable flarum/messages 2.1.0-beta.4 or later, and run its migrations, first: its tables are what the discussions are copied into.');
 
             return self::FAILURE;
         }
