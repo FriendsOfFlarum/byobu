@@ -14,13 +14,23 @@ namespace FoF\Byobu\Listeners;
 use Flarum\Post\Event\Saving;
 use FoF\Byobu\Concerns\ExtensionsDiscovery;
 use FoF\Byobu\Discussion\Screener;
+use FoF\Byobu\Migration\Freeze;
 
 class IgnoreApprovals
 {
     use ExtensionsDiscovery;
 
+    public function __construct(protected Freeze $freeze)
+    {
+    }
+
     public function handle(Saving $event): void
     {
+        // Saving a post approves it here without asking the gate, where the freeze denies approving.
+        if ($this->freeze->active()) {
+            return;
+        }
+
         /** @var Screener $screener */
         $screener = resolve('byobu.screener');
         $screener = $screener->fromDiscussion($event->post->discussion);

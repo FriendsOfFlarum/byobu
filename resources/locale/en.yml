@@ -21,6 +21,7 @@ fof-byobu:
       make_public: Are you sure you want to remove the recipients and make this discussion visible to anyone who can view the assigned tag?
 
     hero:
+      moved_to_messages: "Private discussions are now read-only. Continue your conversations in <a>Messages</a>."
       title: => fof-byobu.forum.nav.nav_item
 
     labels:

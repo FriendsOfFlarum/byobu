@@ -1,6 +1,7 @@
 import app from 'flarum/forum/app';
 import Component from 'flarum/common/Component';
 import Icon from 'flarum/common/components/Icon';
+import Link from 'flarum/common/components/Link';
 import textContrastClass from 'flarum/common/helpers/textContrastClass';
 import classList from 'flarum/common/utils/classList';
 import ItemList from 'flarum/common/utils/ItemList';
@@ -38,6 +39,18 @@ export default class PrivateHero extends Component {
       </h1>,
       100
     );
+
+    if (app.forum.attribute<boolean>('byobuFrozen')) {
+      items.add(
+        'moved-to-messages',
+        <div className="Hero-subtitle">
+          {app.translator.trans('fof-byobu.forum.hero.moved_to_messages', {
+            a: app.routes.messages ? <Link href={app.route('messages')} /> : <span />,
+          })}
+        </div>,
+        90
+      );
+    }
 
     // Don't think a subtitle is necessary, but can be added if needed.
     //items.add('private-discussions-subtitle', <div className="Hero-subtitle">{app.translator.trans('fof-byobu.forum.hero.subtitle')}</div>, 90);
