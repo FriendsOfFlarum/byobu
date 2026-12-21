@@ -20,7 +20,7 @@ use FoF\Byobu\Migration\Freeze;
 class FrozenPostPolicy extends AbstractPolicy
 {
     /** Flagging stays open: moderators may still need to hear about a post. */
-    public const ABILITIES = ['edit', 'hide', 'delete', 'approve', 'like', 'react'];
+    public const ABILITIES = ['edit', 'hide', 'delete', 'approve', 'like', 'react', 'deleteReactions'];
 
     public function __construct(protected Freeze $freeze, protected Screener $screener)
     {

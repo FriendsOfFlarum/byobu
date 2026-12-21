@@ -62,6 +62,10 @@ class MigrateToMessagesCommand extends Command
             }
         }
 
+        if (!$migrator->reactionsReady() && ($reactions = $migrator->reactionsToCopy()) > 0) {
+            $this->warn("$reactions reactions to private posts can't be copied yet, and --run refuses until they can: update fof/reactions to a version that supports flarum/messages, enable it and run its migrations, first.");
+        }
+
         $blockers = $db->table('users')->where('blocks_byobu_pd', true)->count();
 
         if ($blockers > 0 && !$freeze->active()) {
@@ -85,6 +89,13 @@ class MigrateToMessagesCommand extends Command
 
     protected function copy(MessagesMigrator $migrator, Freeze $freeze): int
     {
+        // Refused before freezing: copies made without them can't take them later, and purging deletes them.
+        if (!$migrator->reactionsReady() && ($reactions = $migrator->reactionsToCopy()) > 0) {
+            $this->error("$reactions reactions to private posts can't be copied yet: update fof/reactions to a version that supports flarum/messages, enable it and run its migrations, first.");
+
+            return self::FAILURE;
+        }
+
         // Once only: by a later run, members may have changed their minds in Messages.
         if (!$freeze->active()) {
             $this->info($migrator->copyRefusals().' members who refuse private discussions now refuse new conversations.');

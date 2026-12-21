@@ -70,11 +70,11 @@ php flarum byobu:migrate-to-messages --run
 
 This copies them. Before copying anything, it freezes private discussions **for good**:
 
-- nobody, admins included, can start, reply to, edit, rename, hide, approve or like anything in them;
+- nobody, admins included, can start, reply to, edit, rename, hide, approve, like or react to anything in them, or clear reactions;
 - their recipients can't change, and nobody can leave or make them public;
 - the private discussions page points members to Messages.
 
-Each private discussion becomes a group conversation in Messages, named after its title (Messages shows names once **Allow group names** is on in its settings). Its recipients, recipient groups, replies, edits, likes, mentions and how far each member had read all carry over, as do the notices of recipients being added, removed or leaving. Those removed, or who left, stay out, unless a recipient group still lets them in. Replies to a post in a private discussion become mentions of that post's author, or plain text if their account is gone, as purging deletes the post. Whoever started the discussion, if still among its recipients, starts the conversation. In Messages, that lets them take people (other than administrators) and recipient groups out, and, if they may start conversations, bring back those who left or were taken out. Members are not notified or emailed about anything copied.
+Each private discussion becomes a group conversation in Messages, named after its title (Messages shows names once **Allow group names** is on in its settings). Its recipients, recipient groups, replies, edits, likes, reactions (from a version of `fof/reactions` that supports Messages: `--run` refuses until then), mentions and how far each member had read all carry over, as do the notices of recipients being added, removed or leaving. Those removed, or who left, stay out, unless a recipient group still lets them in. Replies to a post in a private discussion become mentions of that post's author, or plain text if their account is gone, as purging deletes the post. Whoever started the discussion, if still among its recipients, starts the conversation. In Messages, that lets them take people (other than administrators) and recipient groups out, and, if they may start conversations, bring back those who left or were taken out. Members are not notified or emailed about anything copied.
 
 Messages only lets members address the recipient groups chosen in its settings. Each group the copied conversations have is added to them, so one taken out of a conversation can be brought back; who may message groups at all is still Messages' own permission.
 
@@ -94,7 +94,7 @@ Running `--run` again copies only what hasn't been copied yet, so an interrupted
 php flarum byobu:migrate-to-messages --purge
 ```
 
-Once you have checked the copies, this permanently deletes the private discussions that were copied, with their posts and notifications. A discussion is kept if its conversation in Messages is gone or missing messages, or if it changed after it was copied.
+Once you have checked the copies, this permanently deletes the private discussions that were copied, with their posts and notifications. A discussion is kept if its conversation in Messages is gone or missing messages, or if it changed after it was copied. Discussions with reactions that Byōbu 2.1.1 copied, before reactions were copied, count as changed and are kept.
 
 ## Support our work
 
