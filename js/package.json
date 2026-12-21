@@ -9,12 +9,12 @@
     "prettier": "^3.0.3",
     "@flarum/prettier-config": "^1.0.0",
     "flarum-tsconfig": "^2.0.0",
-    "flarum-webpack-config": "^3.1.1",
+    "flarum-webpack-config": "^3.1.2",
     "typescript": "^5.9.3",
     "webpack": "^5.104.1",
     "webpack-cli": "^7.2.3",
     "typescript-coverage-report": "^0.6.1",
-    "@flarum/jest-config": "^2.1.1"
+    "@flarum/jest-config": "^2.1.3"
   },
   "scripts": {
     "dev": "webpack --mode development --watch",
