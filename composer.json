@@ -79,7 +79,7 @@
         "flarum/testing": "^2.1.0-beta.1",
         "flarum/mcp": "^2.1.0-beta.1",
         "flarum/messages": "^2.1.0-beta.4",
-        "fof/reactions": "2.x-dev"
+        "fof/reactions": "^2.1.2"
     },
     "scripts": {
         "analyse:phpstan": "phpstan analyse",
