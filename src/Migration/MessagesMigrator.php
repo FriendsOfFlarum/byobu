@@ -231,6 +231,7 @@ class MessagesMigrator
             $this->db->table('dialog_group')->insert(array_map(fn (int $groupId) => ['dialog_id' => $dialogId, 'group_id' => $groupId], $plan->groups));
 
             $this->copyLikes($messageIds);
+            $this->copyReactions($messageIds);
             $this->recordMentions($plan, $messageIds);
 
             $this->db->table('byobu_messages_map')->insert([
@@ -500,6 +501,14 @@ class MessagesMigrator
                 ->groupBy('post_id')->orderBy('post_id')->selectRaw('post_id, count(*) as aggregate')->pluck('aggregate', 'post_id')->all()
             : [];
 
+        $reactions = $this->hasTable('post_reactions')
+            ? $this->db->table('post_reactions')->whereIn('post_id', $this->db->table('posts')->select('id')->where('discussion_id', $discussion->id))
+                ->whereNotNull('reaction_id')
+                ->orderBy('post_id')->orderBy('user_id')
+                ->get(['post_id', 'user_id', 'reaction_id'])
+                ->map(fn (object $row) => [(int) $row->post_id, (int) $row->user_id, (int) $row->reaction_id])->all()
+            : [];
+
         return sha1(json_encode([
             [$discussion->title, $discussion->hidden_at, (bool) $discussion->is_private],
             $posts->map(fn (object $post) => [
@@ -507,6 +516,8 @@ class MessagesMigrator
                 sha1((string) $post->content),
             ])->all(),
             array_map('intval', $likes),
+            // Only when there are some, so copies made before reactions were copied keep their fingerprint.
+            ...($reactions === [] ? [] : [$reactions]),
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
     }
 
@@ -790,6 +801,62 @@ class MessagesMigrator
                 ])->values()->all());
             }
         }
+    }
+
+    /**
+     * A reaction taken back leaves its row behind, with no reaction.
+     *
+     * @param array<int, int> $messageIds By post ID.
+     */
+    protected function copyReactions(array $messageIds): void
+    {
+        if (!$this->reactionsReady()) {
+            return;
+        }
+
+        foreach (array_chunk(array_keys($messageIds), 500) as $postIds) {
+            $reactions = $this->db->table('post_reactions')->whereIn('post_id', $postIds)->whereNotNull('reaction_id')->get();
+
+            foreach ($reactions->chunk(500) as $chunk) {
+                $this->db->table('dialog_message_reactions')->insert($chunk->map(fn ($reaction) => [
+                    'dialog_message_id' => $messageIds[$reaction->post_id],
+                    'user_id'           => $reaction->user_id,
+                    'reaction_id'       => $reaction->reaction_id,
+                    'created_at'        => $reaction->created_at ?? null,
+                    'updated_at'        => $reaction->updated_at ?? null,
+                ])->values()->all());
+            }
+        }
+    }
+
+    /**
+     * fof/reactions adds its table for reactions to messages while flarum/messages is enabled.
+     */
+    public function reactionsReady(): bool
+    {
+        return $this->hasTable('post_reactions') && $this->hasTable('dialog_message_reactions');
+    }
+
+    /**
+     * Only those to posts that plan() keeps.
+     */
+    public function reactionsToCopy(): int
+    {
+        if (!$this->hasTable('post_reactions')) {
+            return 0;
+        }
+
+        $posts = $this->db->table('posts')->select('id')
+            ->whereIn('discussion_id', $this->pending()->select('discussions.id'))
+            ->where('type', 'comment')
+            ->whereNull('hidden_at')
+            ->where('is_private', false);
+
+        if ($this->hasColumn('posts', 'is_approved')) {
+            $posts->where('is_approved', true);
+        }
+
+        return $this->db->table('post_reactions')->whereNotNull('reaction_id')->whereIn('post_id', $posts)->count();
     }
 
     /**
