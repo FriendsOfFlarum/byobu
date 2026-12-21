@@ -34,8 +34,8 @@
         }
     ],
     "require": {
-        "flarum/core": "^2.1.0-beta.4",
-        "flarum/tags": "^2.1.0-beta.1"
+        "flarum/core": "^2.1.0",
+        "flarum/tags": "^2.1.0"
     },
     "extra": {
         "branch-alias": {
@@ -73,12 +73,12 @@
     },
     "require-dev": {
         "fof/split": "^2.0.0",
-        "flarum/flags": "^2.1.0-beta.1",
-        "flarum/nicknames": "^2.1.0-beta.1",
-        "flarum/phpstan": "^2.1.0-beta.1",
-        "flarum/testing": "^2.1.0-beta.1",
-        "flarum/mcp": "^2.1.0-beta.1",
-        "flarum/messages": "^2.1.0-beta.4",
+        "flarum/flags": "^2.1.0",
+        "flarum/nicknames": "^2.1.0",
+        "flarum/phpstan": "^2.1.0",
+        "flarum/testing": "^2.1.0",
+        "flarum/mcp": "^2.1.0",
+        "flarum/messages": "^2.1.0",
         "fof/reactions": "^2.1.2"
     },
     "scripts": {
@@ -108,6 +108,6 @@
             "FoF\\Byobu\\Tests\\": "tests/"
         }
     },
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "prefer-stable": true
 }
